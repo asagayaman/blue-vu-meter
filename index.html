@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>blue VU meter</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --dimmer: 1;
+      --bg-obsidian: #07080a;
+      --surface: #0e1116;
+      --surface-hover: #141922;
+      --border-hairline: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --accent-blue: #28a9ff;
+      --accent-glow: rgba(40, 169, 255, 0.42);
+      --text-primary: #eef2f6;
+      --text-secondary: #8390a0;
+      --text-muted: #586372;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-obsidian);
+      background-image: radial-gradient(circle at 50% 20%, rgba(40, 169, 255, 0.05) 0%, transparent 55%);
+      color: var(--text-primary);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .app-container {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      gap: 20px;
+    }
+
+    /* Meter housing (strict 16:9 aspect ratio) */
+    .meter-frame {
+      position: relative;
+      width: 100%;
+      max-width: min(920px, calc(100vw - 32px));
+      aspect-ratio: 16 / 9;
+      background: #040405;
+      border-radius: 12px;
+      border: 1px solid var(--border-hairline);
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.03),
+        0 0 40px rgba(40, 169, 255, 0.08);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      transition: box-shadow 0.25s ease;
+    }
+
+    .meter-frame:hover {
+      box-shadow:
+        0 28px 72px rgba(0, 0, 0, 0.9),
+        0 0 0 1px rgba(40, 169, 255, 0.18),
+        0 0 48px rgba(40, 169, 255, 0.14);
+    }
+
+    /* Blue backlit meter background & scales (dimmer applied here) */
+    .meter-bg-layer {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      z-index: 1;
+      filter: brightness(var(--dimmer));
+      transition: filter 0.1s linear;
+      display: block;
+    }
+
+    /* Topmost separate SVG layer for the thin needle */
+    .meter-needle-layer {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 20;
+      pointer-events: none;
+    }
+
+    /* Minimalist control deck below the meter */
+    .control-deck {
+      width: 100%;
+      max-width: 720px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    /* (1) Fixed-size minimalist status pill */
+    .status-pill {
+      width: 240px;
+      height: 30px;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      color: var(--text-secondary);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 0 14px;
+      flex-shrink: 0;
+      transition: border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .status-pill .status-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      transition: background 0.2s ease, box-shadow 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .status-pill.is-active {
+      color: var(--accent-blue);
+      border-color: rgba(40, 169, 255, 0.35);
+      box-shadow: 0 0 18px rgba(40, 169, 255, 0.12);
+    }
+
+    .status-pill.is-active .status-dot {
+      background: var(--accent-blue);
+      box-shadow: 0 0 8px var(--accent-blue);
+    }
+
+    .status-pill.is-error {
+      color: #ff6b6b;
+      border-color: rgba(255, 107, 107, 0.32);
+    }
+
+    .status-pill.is-error .status-dot {
+      background: #ff5252;
+      box-shadow: 0 0 8px rgba(255, 82, 82, 0.65);
+    }
+
+    /* (2) Clean horizontal button row: MIC & FULL SCREEN */
+    .button-row {
+      width: 100%;
+      max-width: 440px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .action-btn {
+      appearance: none;
+      height: 48px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 1px solid var(--border-hairline);
+      color: var(--text-primary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+      padding: 0 18px;
+      transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease, transform 0.1s ease, color 0.18s ease;
+    }
+
+    .action-btn:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .action-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* MIC button indicator dot */
+    .btn-indicator {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      transition: all 0.2s ease;
+      flex-shrink: 0;
+    }
+
+    .action-btn.active {
+      background: rgba(40, 169, 255, 0.12);
+      border-color: rgba(40, 169, 255, 0.6);
+      color: #ffffff;
+      box-shadow:
+        0 0 20px rgba(40, 169, 255, 0.18),
+        inset 0 0 12px rgba(40, 169, 255, 0.08);
+    }
+
+    .action-btn.active .btn-indicator {
+      background: var(--accent-blue);
+      border-color: #9dd8ff;
+      box-shadow: 0 0 10px var(--accent-blue), 0 0 18px rgba(40, 169, 255, 0.7);
+    }
+
+    .action-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      opacity: 0.85;
+      flex-shrink: 0;
+    }
+
+    /* (3) Tactile minimalist slider cards */
+    .sliders-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    .slider-card {
+      background: var(--surface);
+      border: 1px solid var(--border-hairline);
+      border-radius: 14px;
+      padding: 16px 18px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .slider-card:focus-within,
+    .slider-card:hover {
+      border-color: rgba(40, 169, 255, 0.28);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+    }
+
+    .slider-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .slider-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .slider-value {
+      font-size: 13px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--accent-blue);
+      letter-spacing: 0.02em;
+    }
+
+    .range-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      height: 28px;
+    }
+
+    /* Custom wide recessed range input with luminous blue progress fill */
+    .slider-card input[type="range"] {
+      --progress: 85%;
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: linear-gradient(
+        to right,
+        var(--accent-blue) 0%,
+        #5cc0ff var(--progress),
+        #191f28 var(--progress),
+        #191f28 100%
+      );
+      border: 1px solid rgba(255, 255, 255, 0.06);
+      box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.75);
+      outline: none;
+      cursor: pointer;
+      touch-action: pan-y;
+    }
+
+    .slider-card input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #d4efff 0%, #28a9ff 52%, #0e6bb0 100%);
+      border: 2px solid #090c10;
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.8),
+        0 0 12px rgba(40, 169, 255, 0.6);
+      cursor: grab;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .slider-card input[type="range"]::-webkit-slider-thumb:hover,
+    .slider-card input[type="range"]::-webkit-slider-thumb:active {
+      transform: scale(1.12);
+      cursor: grabbing;
+      box-shadow:
+        0 3px 10px rgba(0, 0, 0, 0.85),
+        0 0 18px rgba(40, 169, 255, 0.9);
+    }
+
+    .slider-card input[type="range"]::-moz-range-thumb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #d4efff 0%, #28a9ff 52%, #0e6bb0 100%);
+      border: 2px solid #090c10;
+      box-shadow:
+        0 2px 8px rgba(0, 0, 0, 0.8),
+        0 0 12px rgba(40, 169, 255, 0.6);
+      cursor: grab;
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    /* Stack slider cards neatly on narrow portrait screens */
+    @media (max-width: 560px) {
+      .app-container {
+        padding: 14px;
+        gap: 16px;
+      }
+
+      .sliders-grid {
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .slider-card {
+        padding: 14px 16px 15px;
+        gap: 10px;
+      }
+
+      .button-row {
+        max-width: 100%;
+      }
+    }
+
+    /* Full screen mode (strict 16:9 preserved, UI & POWER GUARD hidden) */
+    body.fullscreen-mode {
+      background-image: none;
+      background-color: #000000;
+    }
+
+    body.fullscreen-mode .control-deck,
+    body.fullscreen-mode #powerGuardGroup {
+      display: none !important;
+    }
+
+    body.fullscreen-mode .app-container {
+      padding: 0;
+      gap: 0;
+    }
+
+    body.fullscreen-mode .meter-frame {
+      width: 100vw;
+      height: auto;
+      max-width: min(100vw, calc(100vh * 16 / 9));
+      max-height: 100vh;
+      aspect-ratio: 16 / 9;
+      border-radius: 0;
+      border: none;
+      box-shadow: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="app-container" id="app">
+    <!-- McIntosh-style Blue Analog VU Meter Window (Preserved) -->
+    <div class="meter-frame" id="meterFrame" title="Tap to toggle full screen">
+      <!-- Background & scale SVG layer -->
+      <svg class="meter-bg-layer" viewBox="0 0 1000 562.5" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <radialGradient id="blueGlow" cx="50%" cy="46%" r="62%">
+            <stop offset="0%" stop-color="#19a8ff" />
+            <stop offset="65%" stop-color="#057ee6" />
+            <stop offset="100%" stop-color="#023d7a" />
+          </radialGradient>
+        </defs>
+
+        <!-- Deep black front panel -->
+        <rect width="1000" height="562.5" fill="#040405" />
+
+        <!-- McIntosh blue backlit window -->
+        <rect x="16" y="36" width="968" height="432" rx="6" fill="url(#blueGlow)" />
+        <rect x="16" y="36" width="968" height="432" rx="6" fill="none" stroke="#000" stroke-width="3" opacity="0.55" />
+
+        <!-- Labels -->
+        <text x="500" y="112" text-anchor="middle" fill="#081829" font-size="18" font-weight="700" letter-spacing="2.5">WATTS</text>
+        <text x="500" y="328" text-anchor="middle" fill="#081829" font-size="18" font-weight="700" letter-spacing="2.5">DECIBELS</text>
+        <text x="500" y="410" text-anchor="middle" fill="#081829" font-size="24" font-weight="700" letter-spacing="4">POWER OUTPUT</text>
+
+        <!-- Scale arc -->
+        <path d="M 88 242 L 128 274 A 1420 1420 0 0 1 872 274 L 912 242" fill="none" stroke="#081829" stroke-width="7.5" stroke-linecap="round" />
+
+        <!-- WATTS scale -->
+        <text x="175" y="232" text-anchor="middle" fill="#081829" font-size="44" font-weight="600">.012</text>
+        <text x="305" y="218" text-anchor="middle" fill="#081829" font-size="44" font-weight="600">.12</text>
+        <text x="425" y="210" text-anchor="middle" fill="#081829" font-size="44" font-weight="600">1.2</text>
+        <text x="535" y="209" text-anchor="middle" fill="#081829" font-size="44" font-weight="600">12</text>
+        <text x="655" y="216" text-anchor="middle" fill="#081829" font-size="44" font-weight="600">120</text>
+        <text x="795" y="229" text-anchor="middle" fill="#081829" font-size="40" font-weight="600">1.2<tspan font-size="28">KW</tspan></text>
+
+        <!-- DECIBELS scale -->
+        <text x="235" y="302" text-anchor="middle" fill="#081829" font-size="26" font-weight="700">-50</text>
+        <text x="335" y="284" text-anchor="middle" fill="#081829" font-size="26" font-weight="700">-40</text>
+        <text x="435" y="275" text-anchor="middle" fill="#081829" font-size="26" font-weight="700">-30</text>
+        <text x="535" y="274" text-anchor="middle" fill="#081829" font-size="26" font-weight="700">-20</text>
+        <text x="640" y="283" text-anchor="middle" fill="#081829" font-size="26" font-weight="700">-10</text>
+        <text x="775" y="298" text-anchor="middle" fill="#081829" font-size="26" font-weight="700">0</text>
+
+        <!-- POWER GUARD (small text with red LED centered directly above; hidden in fullscreen) -->
+        <g id="powerGuardGroup" transform="translate(500, 518)">
+          <circle id="guardLed" cx="0" cy="-18" r="5" fill="#4a1111" />
+          <text x="0" y="2" text-anchor="middle" fill="#cfd8e3" font-size="9" font-weight="700" letter-spacing="2">POWER GUARD</text>
+        </g>
+      </svg>
+
+      <!-- Topmost thin needle overlay layer -->
+      <svg class="meter-needle-layer" viewBox="0 0 1000 562.5" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <clipPath id="meterWindowClip">
+            <rect x="16" y="36" width="968" height="432" rx="6" />
+          </clipPath>
+        </defs>
+        <g clip-path="url(#meterWindowClip)">
+          <g id="needleGroup" transform="rotate(-36 500 840)">
+            <!-- Subtle needle shadow -->
+            <line x1="503" y1="840" x2="503" y2="96" stroke="rgba(0,0,0,0.35)" stroke-width="2.5" stroke-linecap="round" />
+            <!-- Sharp thin needle -->
+            <line x1="500" y1="840" x2="500" y2="96" stroke="#081829" stroke-width="2" stroke-linecap="round" />
+          </g>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Minimalist Control Deck -->
+    <div class="control-deck">
+      <!-- (1) Fixed-size status pill -->
+      <div class="status-pill" id="statusPill" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="statusText">STANDBY · 0W</span>
+      </div>
+
+      <!-- (2) Horizontal action buttons -->
+      <div class="button-row">
+        <button class="action-btn" id="micBtn" type="button" aria-pressed="false">
+          <span class="btn-indicator"></span>
+          <span id="micBtnLabel">MIC</span>
+        </button>
+
+        <button class="action-btn" id="fullscreenBtn" type="button" aria-pressed="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+            <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+            <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+            <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+          </svg>
+          <span>FULL SCREEN</span>
+        </button>
+      </div>
+
+      <!-- (3) Large tactile slider cards -->
+      <div class="sliders-grid">
+        <div class="slider-card">
+          <div class="slider-header">
+            <label class="slider-label" for="dimmerSlider">DIMMER</label>
+            <span class="slider-value" id="dimmerValue">100%</span>
+          </div>
+          <div class="range-wrap">
+            <input type="range" id="dimmerSlider" min="0.15" max="1.15" step="0.01" value="1" />
+          </div>
+        </div>
+
+        <div class="slider-card">
+          <div class="slider-header">
+            <label class="slider-label" for="gainSlider">GAIN</label>
+            <span class="slider-value" id="gainValue">4.2x</span>
+          </div>
+          <div class="range-wrap">
+            <input type="range" id="gainSlider" min="0.5" max="10" step="0.1" value="4.2" />
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const needleGroup = document.getElementById('needleGroup');
+    const guardLed = document.getElementById('guardLed');
+    const statusPill = document.getElementById('statusPill');
+    const statusText = document.getElementById('statusText');
+    const micBtn = document.getElementById('micBtn');
+    const micBtnLabel = document.getElementById('micBtnLabel');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+    const dimmerSlider = document.getElementById('dimmerSlider');
+    const dimmerValue = document.getElementById('dimmerValue');
+    const gainSlider = document.getElementById('gainSlider');
+    const gainValue = document.getElementById('gainValue');
+    const meterFrame = document.getElementById('meterFrame');
+
+    const MIN_ANGLE = -36; // Rests at far left (0W) during silence
+    const MAX_ANGLE = 36;
+    let currentAngle = MIN_ANGLE;
+    let velocity = 0;
+    let targetAngle = MIN_ANGLE;
+
+    let audioCtx = null;
+    let analyser = null;
+    let dataArray = null;
+    let micStream = null;
+    let isMicActive = false;
+    let isManualFullscreen = false;
+
+    // Update slider luminous fill track and numeric readout
+    function updateSliderVisual(slider, readoutEl, formatter) {
+      const min = parseFloat(slider.min);
+      const max = parseFloat(slider.max);
+      const val = parseFloat(slider.value);
+      const pct = ((val - min) / (max - min)) * 100;
+      slider.style.setProperty('--progress', `${pct.toFixed(1)}%`);
+      if (readoutEl && formatter) {
+        readoutEl.textContent = formatter(val);
+      }
+    }
+
+    function setStatus(label, state) {
+      statusText.textContent = label;
+      statusPill.classList.remove('is-active', 'is-error');
+      if (state === 'active') statusPill.classList.add('is-active');
+      if (state === 'error') statusPill.classList.add('is-error');
+    }
+
+    // Dimmer control for blue backlit layer
+    dimmerSlider.addEventListener('input', (e) => {
+      const val = parseFloat(e.target.value);
+      document.documentElement.style.setProperty('--dimmer', val);
+      updateSliderVisual(dimmerSlider, dimmerValue, (v) => `${Math.round(v * 100)}%`);
+    });
+
+    // Gain control readout & visual fill
+    gainSlider.addEventListener('input', () => {
+      updateSliderVisual(gainSlider, gainValue, (v) => `${v.toFixed(1)}x`);
+    });
+
+    // Initialize slider visuals on load
+    updateSliderVisual(dimmerSlider, dimmerValue, (v) => `${Math.round(v * 100)}%`);
+    updateSliderVisual(gainSlider, gainValue, (v) => `${v.toFixed(1)}x`);
+
+    // Safe full screen toggle (CSS full screen always applied + safe API call)
+    function setFullscreenMode(enable) {
+      document.body.classList.toggle('fullscreen-mode', enable);
+      fullscreenBtn.classList.toggle('active', enable);
+      fullscreenBtn.setAttribute('aria-pressed', String(enable));
+      try {
+        if (enable && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else if (!enable && document.fullscreenElement && document.exitFullscreen) {
+          document.exitFullscreen().catch(() => {});
+        }
+      } catch (_) {
+        // Silently fall back to CSS full screen mode in sandboxed iframes
+      }
+    }
+
+    fullscreenBtn.addEventListener('click', () => {
+      isManualFullscreen = !document.body.classList.contains('fullscreen-mode');
+      setFullscreenMode(isManualFullscreen);
+    });
+
+    meterFrame.addEventListener('click', () => {
+      isManualFullscreen = !document.body.classList.contains('fullscreen-mode');
+      setFullscreenMode(isManualFullscreen);
+    });
+
+    // Automatic full screen on landscape orientation
+    function isLandscapeOrientation() {
+      return window.innerWidth > window.innerHeight && window.innerHeight <= 560;
+    }
+
+    function syncOrientationFullscreen() {
+      if (isLandscapeOrientation()) {
+        setFullscreenMode(true);
+      } else if (!isManualFullscreen) {
+        setFullscreenMode(false);
+      }
+    }
+
+    window.addEventListener('orientationchange', () => setTimeout(syncOrientationFullscreen, 150));
+    window.addEventListener('resize', syncOrientationFullscreen);
+    document.addEventListener('fullscreenchange', () => {
+      const active = Boolean(document.fullscreenElement) || document.body.classList.contains('fullscreen-mode');
+      fullscreenBtn.classList.toggle('active', active);
+      fullscreenBtn.setAttribute('aria-pressed', String(active));
+    });
+
+    // Safe microphone handling for iframe preview environments
+    micBtn.addEventListener('click', async () => {
+      if (isMicActive) {
+        if (micStream) micStream.getTracks().forEach(t => t.stop());
+        micStream = null;
+        isMicActive = false;
+        micBtn.classList.remove('active');
+        micBtn.setAttribute('aria-pressed', 'false');
+        micBtnLabel.textContent = 'MIC';
+        setStatus('STANDBY · 0W', 'idle');
+        targetAngle = MIN_ANGLE;
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus('MIC DENIED', 'error');
+        return;
+      }
+
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) {
+          setStatus('MIC DENIED', 'error');
+          return;
+        }
+        if (!audioCtx) audioCtx = new AudioContextClass();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const source = audioCtx.createMediaStreamSource(micStream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.5;
+        source.connect(analyser);
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+        isMicActive = true;
+        micBtn.classList.add('active');
+        micBtn.setAttribute('aria-pressed', 'true');
+        micBtnLabel.textContent = 'MIC LIVE';
+        setStatus('MONITORING', 'active');
+      } catch (_) {
+        setStatus('MIC DENIED', 'error');
+      }
+    });
+
+    // Spring-damper physics animation loop
+    function animate() {
+      if (isMicActive && analyser && dataArray) {
+        analyser.getByteTimeDomainData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const val = (dataArray[i] - 128) / 128;
+          sum += val * val;
+        }
+        const rms = Math.sqrt(sum / dataArray.length);
+        const gain = parseFloat(gainSlider.value) || 4.2;
+        const normalized = Math.min(1, Math.pow(rms * gain, 0.75));
+        targetAngle = MIN_ANGLE + normalized * (MAX_ANGLE - MIN_ANGLE);
+      } else {
+        targetAngle = MIN_ANGLE;
+      }
+
+      const isRising = targetAngle > currentAngle;
+      const stiffness = isRising ? 0.22 : 0.08;
+      const damping = isRising ? 0.68 : 0.78;
+
+      velocity = (velocity + (targetAngle - currentAngle) * stiffness) * damping;
+      currentAngle += velocity;
+
+      if (currentAngle < MIN_ANGLE) currentAngle = MIN_ANGLE;
+      if (currentAngle > MAX_ANGLE) currentAngle = MAX_ANGLE;
+
+      needleGroup.setAttribute('transform', `rotate(${currentAngle.toFixed(2)} 500 840)`);
+
+      // Light up POWER GUARD LED brightly when needle exceeds +24deg
+      if (isMicActive && currentAngle > 24) {
+        guardLed.setAttribute('fill', '#ff2a2a');
+      } else {
+        guardLed.setAttribute('fill', '#4a1111');
+      }
+
+      requestAnimationFrame(animate);
+    }
+
+    window.addEventListener('load', () => {
+      syncOrientationFullscreen();
+      animate();
+    });
+  </script>
+</body>
+</html>
